@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1f4d3a">
+  <title>Spots</title>
+  <meta name="description" content="Post a plan. Friends grab the open spots.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 34'><rect x='3' y='2' width='3' height='31' rx='1.5' fill='%231f4d3a'/><path d='M6 3 L24 9 L6 15 Z' fill='%23f2c230'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1><svg class="flag" viewBox="0 0 26 34" aria-hidden="true"><rect x="3" y="2" width="3" height="31" rx="1.5" fill="#f3f7f4"/><path d="M6 3 L24 9 L6 15 Z" fill="#f2c230"/><ellipse cx="4.5" cy="32" rx="4" ry="1.6" fill="rgba(0,0,0,.25)"/></svg>Spots</h1>
+      <p>Post a plan. Friends grab the open spots.</p>
+    </div>
+    <div class="head-actions" id="headActions" hidden>
+      <button class="ghost light" id="crewsBtn">Crews</button>
+      <button class="primary" id="newBtn">+ New plan</button>
+    </div>
+  </header>
+
+  <!-- Missing config -->
+  <section id="v-setup" class="panel" hidden>
+    <h2>Almost there</h2>
+    <p>Add your Supabase Project URL and anon key to <code>config.js</code>, then reload. See the README.</p>
+  </section>
+
+  <!-- First visit: name -->
+  <section id="v-welcome" class="panel" hidden>
+    <p class="invite" id="invite"></p>
+    <h2>What should friends call you?</h2>
+    <form id="welcomeForm" class="inline-form">
+      <input id="welcomeName" maxlength="40" required autocomplete="given-name" placeholder="Your first name">
+      <button class="primary" type="submit">Let's go</button>
+    </form>
+    <p class="small">No account or password. Your name is saved on this device.</p>
+  </section>
+
+  <!-- Main -->
+  <section id="v-app" hidden>
+    <p class="hello">Hi <button class="link" id="renameBtn"></button></p>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-open" aria-selected="true">Open plans</button>
+      <button role="tab" id="tab-mine" aria-selected="false">My plans</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div id="status"></div>
+    <div class="list" id="list"></div>
+  </section>
+</div>
+
+<dialog id="planDlg">
+  <form id="planForm">
+    <h2>New plan</h2>
+    <div class="row">
+      <label>Crew <select id="f-crew" required></select></label>
+      <label>Activity
+        <select id="f-act"><option>Golf</option><option>Run</option><option>Dinner</option><option>Other</option></select>
+      </label>
+    </div>
+    <label>What <input id="f-title" required maxlength="80" placeholder="18 holes at Chippewa"></label>
+    <div class="row">
+      <label>Date <input id="f-date" type="date" required></label>
+      <label>Time <input id="f-time" type="time" required value="08:10"></label>
+      <label>Total spots <input id="f-spots" type="number" min="2" max="20" value="4" required></label>
+    </div>
+    <label>Where <input id="f-place" maxlength="80" placeholder="Course, restaurant or meeting spot"></label>
+    <label>Note <textarea id="f-note" rows="2" maxlength="240" placeholder="Green fee ~$45, carts split"></textarea></label>
+    <fieldset>
+      <legend>First dibs (optional)</legend>
+      <p class="small">The people you pick see it first. The rest of the crew sees it when the window ends.</p>
+      <div id="f-core"></div>
+      <label class="mt">Window
+        <select id="f-hours"><option value="0">No window, open to the whole crew now</option><option value="2">2 hours</option><option value="6" selected>6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select>
+      </label>
+    </fieldset>
+    <div class="actions">
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="primary">Post plan</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="crewsDlg">
+  <div class="dlg-body">
+    <h2>Your crews</h2>
+    <p class="small">A crew is everyone you might invite for something: your golf circle, run club, family. Share its invite link once; after that, every plan you post reaches them.</p>
+    <div id="crewList"></div>
+    <form id="crewForm" class="inline-form">
+      <input id="crewName" maxlength="50" required placeholder="New crew, e.g. Golf buddies">
+      <button class="primary" type="submit">Create</button>
+    </form>
+    <div class="actions"><button type="button" class="quiet" data-close>Done</button></div>
+  </div>
+</dialog>
+
+<dialog id="nameDlg">
+  <form id="nameForm">
+    <h2>Your name</h2>
+    <input id="newName" maxlength="40" required>
+    <div class="actions">
+      <button type="button" class="quiet" data-close>Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
