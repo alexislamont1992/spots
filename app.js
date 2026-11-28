@@ -464,7 +464,15 @@
   async function boot() {
     if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !window.supabase) { show("setup"); return; }
     S.sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
-    const { data: { session } } = await S.sb.auth.getSession();
+    let { data: { session } } = await S.sb.auth.getSession();
+    if (session) {
+      // The saved session may belong to an account that was deleted: check with the server.
+      const { error } = await S.sb.auth.getUser();
+      if (error && (error.status === 401 || error.status === 403 || /not exist|not found/i.test(error.message))) {
+        await S.sb.auth.signOut({ scope: "local" });
+        session = null;
+      }
+    }
     if (session && !session.user.is_anonymous) {
       S.me = session.user.id;
       S.myUser = (session.user.email || "").endsWith("@" + DOMAIN) ? session.user.email.split("@")[0] : "";
