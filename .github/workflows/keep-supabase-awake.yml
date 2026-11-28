@@ -14,8 +14,8 @@ jobs:
       - name: Ping Supabase
         env:
           # Same public URL and publishable key as config.js
-          SUPABASE_URL: ""
-          SUPABASE_ANON_KEY: ""
+          SUPABASE_URL: "https://vprgwjephkxbxbfogdom.supabase.co"
+          SUPABASE_ANON_KEY: "sb_publishable_oh9uIMJmpo2T7jkqPhiksg_68YygL-D"
         run: |
           if [ -z "$SUPABASE_URL" ]; then echo "Fill in SUPABASE_URL and SUPABASE_ANON_KEY first"; exit 0; fi
           # crew_name_by_code is the one function schema.sql grants to anon,
