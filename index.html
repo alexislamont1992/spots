@@ -2,15 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f4d3a">
   <title>Spots</title>
   <meta name="description" content="Post a plan. Friends grab the open spots.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 34'><rect x='3' y='2' width='3' height='31' rx='1.5' fill='%231f4d3a'/><path d='M6 3 L24 9 L6 15 Z' fill='%23f2c230'/></svg>">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Spots">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <div class="wrap">
@@ -20,6 +26,10 @@
       <p>Post a plan. Friends grab the open spots.</p>
     </div>
     <div class="head-actions" id="headActions" hidden>
+      <button class="ghost light bell" id="bellBtn" aria-label="Notifications">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6Zm-2.3 15.5a2.4 2.4 0 0 0 4.6 0Z" fill="currentColor"/></svg>
+        <span class="badge" id="bellBadge" hidden></span>
+      </button>
       <button class="ghost light" id="crewsBtn">Crews</button>
       <button class="primary" id="newBtn">+ New plan</button>
     </div>
@@ -71,9 +81,9 @@
 
 <dialog id="planDlg">
   <form id="planForm">
-    <h2>New plan</h2>
+    <h2 id="planDlgTitle">New plan</h2>
     <div class="row">
-      <label>Crew <select id="f-crew" required></select></label>
+      <label id="f-crewWrap">Crew <select id="f-crew" required></select></label>
       <label>Activity
         <select id="f-act"><option>Golf</option><option>Run</option><option>Dinner</option><option>Other</option></select>
       </label>
@@ -86,7 +96,8 @@
     </div>
     <label>Where <input id="f-place" maxlength="80" placeholder="Course, restaurant or meeting spot"></label>
     <label>Note <textarea id="f-note" rows="2" maxlength="240" placeholder="Green fee ~$45, carts split"></textarea></label>
-    <fieldset>
+    <p class="small" id="f-editNote" hidden>Everyone going or on the waitlist is notified if you change the time or place.</p>
+    <fieldset id="f-dibs">
       <legend>First dibs (optional)</legend>
       <p class="small">The people you pick see it first. The rest of the crew sees it when the window ends.</p>
       <div id="f-core"></div>
@@ -96,7 +107,7 @@
     </fieldset>
     <div class="actions">
       <button type="button" class="quiet" data-close>Cancel</button>
-      <button type="submit" class="primary">Post plan</button>
+      <button type="submit" class="primary" id="planSubmit">Post plan</button>
     </div>
   </form>
 </dialog>
@@ -120,6 +131,15 @@
   </div>
 </dialog>
 
+<dialog id="bellDlg">
+  <div class="dlg-body">
+    <h2>Notifications</h2>
+    <div class="push-box" id="pushBox"></div>
+    <div id="notifList"></div>
+    <div class="actions"><button type="button" class="quiet" data-close>Done</button></div>
+  </div>
+</dialog>
+
 <dialog id="nameDlg">
   <form id="nameForm">
     <h2>Your name</h2>
@@ -134,7 +154,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

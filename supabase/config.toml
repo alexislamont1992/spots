@@ -1,0 +1,6 @@
+# Only what Spots needs from the Supabase CLI: the send-push Edge Function.
+# It checks its own x-webhook-secret header, so Supabase's JWT check is turned off for it.
+project_id = "spots"
+
+[functions.send-push]
+verify_jwt = false

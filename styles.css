@@ -9,7 +9,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
 h1,h2,.time{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05}
 code{background:var(--chip);padding:1px 6px;border-radius:6px}
-.wrap{max-width:720px;margin:0 auto;padding:20px max(4vw,14px) 90px}
+.wrap{max-width:720px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) max(4vw,14px,env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--onbg);flex-wrap:wrap}
 header h1{font-size:40px;margin:0;display:flex;align-items:center;gap:10px}
 header p{margin:2px 0 0;opacity:.8;font-size:15px}
@@ -102,3 +102,16 @@ legend{font-weight:600;padding:0 6px}
 .toast.show{transform:translateX(-50%) translateY(0)}
 @media(max-width:600px){header h1{font-size:34px}.head{grid-template-columns:1fr}.time{font-size:30px}.time small{display:inline;margin-left:8px}}
 @media(prefers-reduced-motion:reduce){.card,.toast{transition:none}}
+.bell{position:relative;padding:0 12px;display:grid;place-items:center}
+.bell svg{width:22px;height:22px}
+.badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--acc);color:var(--accInk);font-size:13px;font-weight:700;line-height:22px;text-align:center}
+.push-box{background:var(--chip);border-radius:14px;padding:12px 14px;display:grid;gap:8px}
+.push-box p{margin:0;font-size:15px}
+.push-box .row-btns{display:flex;gap:8px;flex-wrap:wrap}
+.push-box b.on{color:var(--green)}
+.notif{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);border-radius:0;border-bottom:1.5px solid var(--line);padding:10px 4px;min-height:0;font-weight:400}
+.notif:last-child{border-bottom:0}
+.notif b{display:block;font-weight:600}
+.notif .meta{font-size:14px}
+.notif.unread{background:light-dark(#fff8dc,#2a2a14);border-radius:10px}
+.notif.unread b::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-right:8px;vertical-align:middle}

@@ -108,7 +108,7 @@
     const id = esc(p.id);
     const shareBtn = `<button class="quiet" data-a="share" data-id="${id}">Share</button>`;
     let acts;
-    if (isHost) acts = `${shareBtn}<button class="danger" data-a="cancel" data-id="${id}">${S.armed === p.id ? "Tap again to cancel" : "Cancel plan"}</button>`;
+    if (isHost) acts = `${shareBtn}<button class="quiet" data-a="edit" data-id="${id}">Edit</button><button class="danger" data-a="cancel" data-id="${id}">${S.armed === p.id ? "Tap again to cancel" : "Cancel plan"}</button>`;
     else if (st === "going") acts = `${shareBtn}<button class="quiet" data-a="leave" data-id="${id}">Drop out</button>`;
     else if (st === "waitlist") acts = `<span class="hint">You're #${w.indexOf(S.me) + 1} on the waitlist</span><button class="quiet" data-a="leave" data-id="${id}">Leave waitlist</button>`;
     else acts = `<span class="hint">Swipe right to join, left to pass</span><button class="quiet" data-a="pass" data-id="${id}">Pass</button><button class="primary" data-a="join" data-id="${id}">${left > 0 ? "I'm in" : "Join waitlist"}</button>`;
@@ -211,6 +211,7 @@
       const text = `${p.title}, ${fmtDay.format(d)} ${fmtTime.format(d)}. ${left > 0 ? `${left} spot${left > 1 ? "s" : ""} left` : "Full, waitlist open"}. Tap to grab one:`;
       return share(text, inviteUrl(crew.invite_code, p.id));
     }
+    if (a === "edit") return openEditForm(p);
     if (a === "cancel") {
       if (S.armed !== id) { S.armed = id; render(); setTimeout(() => { if (S.armed === id) { S.armed = null; render(); } }, 4000); return; }
       S.armed = null;
@@ -283,8 +284,33 @@
       ? others.map((u) => `<label class="check"><input type="checkbox" value="${esc(u)}">${esc(name(u))}</label>`).join("")
       : `<p class="small">Nobody else in this crew yet. Use Crews → Add people.</p>`;
   }
+  let editing = null;                                  // plan being edited, or null for a new plan
+  function formMode(plan) {
+    editing = plan;
+    $("#planDlgTitle").textContent = plan ? "Edit plan" : "New plan";
+    $("#planSubmit").textContent = plan ? "Save changes" : "Post plan";
+    $("#f-crewWrap").hidden = $("#f-dibs").hidden = !!plan;   // crew and first dibs are fixed once posted
+    $("#f-editNote").hidden = !plan;
+    $("#f-crew").required = !plan;
+  }
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  function openEditForm(p) {
+    formMode(p);
+    const d = new Date(p.starts_at);
+    $("#f-act").value = p.activity; $("#f-title").value = p.title;
+    $("#f-date").value = ymd(d); $("#f-time").value = hm(d);
+    $("#f-spots").value = p.spots; $("#f-spots").min = Math.max(2, going(p).length);
+    $("#f-place").value = p.place || ""; $("#f-note").value = p.note || "";
+    $("#planDlg").showModal(); $("#f-title").focus();
+  }
+  function resetPlanForm() {
+    $("#planForm").reset(); $("#f-spots").value = 4; $("#f-spots").min = 2; $("#f-time").value = "08:10"; $("#f-hours").value = "6";
+  }
+  $("#planDlg").addEventListener("close", () => { if (editing) { resetPlanForm(); formMode(null); } });
   function openPlanForm() {
     if (!S.crews.length) { $("#crewsDlg").showModal(); toast("Create a crew first."); return; }
+    formMode(null);
     $("#f-crew").innerHTML = S.crews.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
     if (S.filter !== "all") $("#f-crew").value = S.filter;
     const t = new Date(); t.setDate(t.getDate() + (((6 - t.getDay() + 7) % 7) || 7));
@@ -298,6 +324,20 @@
     e.preventDefault();
     const when = new Date(`${$("#f-date").value}T${$("#f-time").value}`);
     if (isNaN(when) || when < new Date()) { toast("Pick a date and time in the future."); return; }
+    if (editing) {
+      const id = editing.id, btn = e.submitter; if (btn) btn.disabled = true;
+      const { data, error } = await S.sb.rpc("edit_plan", {
+        p: id, new_activity: $("#f-act").value, new_title: $("#f-title").value.trim(),
+        new_place: $("#f-place").value.trim() || null, new_note: $("#f-note").value.trim() || null,
+        new_starts_at: when.toISOString(), new_spots: parseInt($("#f-spots").value, 10) || editing.spots,
+      });
+      if (btn) btn.disabled = false;
+      if (error) { toast("Couldn't save: " + error.message); return; }
+      $("#planDlg").close();
+      toast({ notified: "Saved. Everyone going was told about the change.", saved: "Saved.",
+        gone: "That plan was cancelled.", past: "That plan already started." }[data] || "Saved.");
+      return refresh();
+    }
     const core = [...$("#f-core").querySelectorAll("input:checked")].map((i) => i.value);
     const hours = core.length ? Number($("#f-hours").value) : 0;
     const plan = {
@@ -305,12 +345,13 @@
       place: $("#f-place").value.trim() || null, note: $("#f-note").value.trim() || null,
       starts_at: when.toISOString(), spots: Math.max(2, Math.min(20, parseInt($("#f-spots").value, 10) || 4)),
       core, open_all_at: new Date(Date.now() + hours * 3600e3).toISOString(), host: S.me,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",   // for "Sat 8:10am" in notifications
     };
     const btn = e.submitter; if (btn) btn.disabled = true;
     const { error } = await S.sb.from("plans").insert(plan);
     if (btn) btn.disabled = false;
     if (error) { toast("Couldn't post: " + error.message); return; }
-    $("#planDlg").close(); $("#planForm").reset(); $("#f-spots").value = 4; $("#f-time").value = "08:10"; $("#f-hours").value = "6";
+    $("#planDlg").close(); resetPlanForm();
     setTab("mine");
     toast(hours ? `Posted. First dibs for ${hours}h, then the whole crew sees it.` : "Posted. Your crew can grab the spots now.");
     refresh();
@@ -349,6 +390,7 @@
     if (await saveName($("#newName").value.trim())) { $("#nameDlg").close(); render(); }
   });
   $("#logoutBtn").addEventListener("click", async () => {
+    await pushOff(true);                              // this device stops getting this account's pushes
     await S.sb.auth.signOut();
     location.replace(location.pathname);              // fresh page: no old channels or timers
   });
@@ -431,6 +473,127 @@
     } finally { btn.disabled = false; }
   });
 
+  // ---------- notification bell ----------
+  const ago = (iso) => {
+    const s = (Date.now() - new Date(iso)) / 1e3;
+    return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago`
+      : fmtDay.format(new Date(iso));
+  };
+  S.notifs = [];
+  async function loadNotifs() {
+    if (!S.me) return;
+    const { data, error } = await S.sb.from("notifications")
+      .select("id,kind,plan_id,title,body,read_at,created_at").order("created_at", { ascending: false }).limit(50);
+    if (error) return;
+    S.notifs = data || [];
+    renderBell();
+    if ($("#bellDlg").open) renderNotifs();
+  }
+  function renderBell() {
+    const n = S.notifs.filter((x) => !x.read_at).length, b = $("#bellBadge");
+    b.hidden = !n; b.textContent = n > 99 ? "99+" : String(n);
+    $("#bellBtn").setAttribute("aria-label", n ? `Notifications, ${n} unread` : "Notifications");
+    try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch (e) { /* not supported */ }
+  }
+  function renderNotifs(unreadIds = S.shownUnread || new Set()) {
+    $("#notifList").innerHTML = S.notifs.length
+      ? S.notifs.map((x) => `<button class="notif${unreadIds.has(x.id) ? " unread" : ""}" data-plan="${esc(x.plan_id || "")}">
+          <b>${esc(x.title)}</b>${x.body ? `<span class="meta">${esc(x.body)}</span><br>` : ""}<span class="meta">${esc(ago(x.created_at))}</span></button>`).join("")
+      : `<p class="small">Nothing yet. You'll hear about new plans in your crews, people joining yours, and spots opening up.</p>`;
+  }
+  $("#bellBtn").addEventListener("click", async () => {
+    // Show what was unread, then mark everything read.
+    S.shownUnread = new Set(S.notifs.filter((x) => !x.read_at).map((x) => x.id));
+    renderNotifs(); renderPush(); $("#bellDlg").showModal();
+    if (S.shownUnread.size) {
+      const now = new Date().toISOString();
+      for (const x of S.notifs) if (!x.read_at) x.read_at = now;
+      renderBell();
+      await S.sb.from("notifications").update({ read_at: now }).is("read_at", null);
+    }
+  });
+  $("#notifList").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-plan]"); if (!b || !b.dataset.plan) return;
+    $("#bellDlg").close(); focusOn(b.dataset.plan);
+  });
+
+  // ---------- web push ----------
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const b64u = (s) => Uint8Array.from(atob((s + "=".repeat((4 - (s.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const swReg = () => ("serviceWorker" in navigator ? navigator.serviceWorker.register("sw.js", { scope: "./" }) : Promise.reject(new Error("no service worker")));
+  async function currentSub() {
+    if (!pushSupported()) return null;
+    const reg = await navigator.serviceWorker.getRegistration("./");
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  async function saveSub(sub) {
+    const j = sub.toJSON();
+    const { error } = await S.sb.from("push_subscriptions")
+      .upsert({ user_id: S.me, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: "endpoint" });
+    return error;
+  }
+  async function pushState() {
+    if (isIOS && !installed()) return "ios-install";
+    if (!pushSupported()) return "unsupported";
+    if (!CFG.VAPID_PUBLIC_KEY) return "unconfigured";
+    if (Notification.permission === "denied") return "blocked";
+    return Notification.permission === "granted" && (await currentSub()) ? "on" : "off";
+  }
+  async function renderPush() {
+    const st = await pushState(), box = $("#pushBox");
+    box.innerHTML = {
+      "ios-install": `<p><b>Get notified on your iPhone</b></p><p>To get notifications, tap Share <span aria-hidden="true">⎋</span> → <b>Add to Home Screen</b>, then open Spots from your Home Screen.</p>`,
+      unsupported: `<p>This browser can't show notifications. You'll still see them here.</p>`,
+      unconfigured: `<p>Push notifications aren't set up yet. You'll still see them here.</p>`,
+      blocked: `<p><b>Notifications are blocked.</b></p><p>${isIOS
+        ? "On iPhone: open <b>Settings → Notifications → Spots</b> and turn on <b>Allow Notifications</b>, then come back here."
+        : "Allow notifications for this site in your browser's site settings (the icon left of the address), then reload."}</p>`,
+      on: `<p><b class="on">Notifications are on</b> for this device.</p><div class="row-btns"><button type="button" class="quiet" data-push="off">Turn off</button></div>`,
+      off: `<p>Get a notification when a plan is posted, someone joins yours, or a spot opens up.</p><div class="row-btns"><button type="button" class="primary" data-push="on">Turn on notifications</button></div>`,
+    }[st];
+  }
+  $("#pushBox").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-push]"); if (!b) return;
+    if (b.dataset.push === "off") { b.disabled = true; pushOff().then(() => { toast("Notifications are off for this device."); renderPush(); }); return; }
+    b.disabled = true;
+    // Ask right here, inside the tap: iPhone only shows the prompt for a direct tap.
+    const asked = Notification.requestPermission();
+    asked.then(async (perm) => {
+      if (perm !== "granted") { renderPush(); return; }
+      const reg = await swReg(); await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription())
+        || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(CFG.VAPID_PUBLIC_KEY) }));
+      const err = await saveSub(sub);
+      if (err) { toast("Couldn't save notifications: " + err.message); await sub.unsubscribe().catch(() => {}); }
+      else toast("Notifications are on for this device.");
+      renderPush();
+    }).catch((err) => { toast("Couldn't turn on notifications: " + (err?.message || err)); renderPush(); });
+  });
+  // Remove this device's subscription (Turn off, or logging out).
+  async function pushOff(quiet) {
+    try {
+      const sub = await currentSub(); if (!sub) return;
+      await S.sb.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
+      await sub.unsubscribe();
+    } catch (e) { if (!quiet) toast("Couldn't turn off: " + (e?.message || e)); }
+  }
+  // On each start: if this device is already subscribed, make sure the server has it for this account.
+  async function pushResync() {
+    try {
+      if (pushSupported() && Notification.permission === "granted") { const sub = await currentSub(); if (sub) await saveSub(sub); }
+    } catch (e) { /* best effort */ }
+  }
+  if ("serviceWorker" in navigator) {
+    swReg().catch(() => {});
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data?.type !== "open" || !S.me) return;
+      const id = new URL(e.data.url, location.href).searchParams.get("plan");
+      if (id) { if ($("#bellDlg").open) $("#bellDlg").close(); focusOn(id); }
+    });
+  }
+
   // ---------- boot ----------
   async function start() {
     $("#myHandle").textContent = S.myUser ? "@" + S.myUser : "";
@@ -443,22 +606,33 @@
     }
     history.replaceState(null, "", location.pathname);
     await refresh();
-    if (focusPlan) {
-      const el = document.getElementById("plan-" + focusPlan);
-      if (el) {
-        const p = S.plans.find((x) => x.id === focusPlan);
-        if (p && (p.host === S.me || myStatus(p) === "going" || myStatus(p) === "waitlist")) setTab("mine");
-        setTimeout(() => document.getElementById("plan-" + focusPlan)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
-      } else toast("That plan isn't open to you yet, or it was cancelled.");
-      setTimeout(() => { focusPlan = null; render(); }, 5000);
-    }
+    if (focusPlan) await focusOn(focusPlan, false);
     S.sb.channel("spots")
       .on("postgres_changes", { event: "*", schema: "public", table: "plans" }, soon)
       .on("postgres_changes", { event: "*", schema: "public", table: "plan_members" }, soon)
       .on("postgres_changes", { event: "*", schema: "public", table: "crew_members" }, soon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${S.me}` }, loadNotifs)
       .subscribe();
+    loadNotifs();
+    pushResync();
     setInterval(refresh, 60e3);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); loadNotifs(); } });
+  }
+
+  // Scroll to a plan (from a shared link, the bell, or a tapped push) and mark its notifications read.
+  let focusT;
+  async function focusOn(id, fresh = true) {
+    focusPlan = id; S.filter = "all";
+    if (fresh) await refresh();
+    const p = S.plans.find((x) => x.id === id);
+    const mine = p && (p.host === S.me || ["going", "waitlist"].includes(myStatus(p)));
+    setTab(mine ? "mine" : "open");
+    const el = document.getElementById("plan-" + id);
+    if (el) setTimeout(() => document.getElementById("plan-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+    else toast(p && myStatus(p) === "passed" ? "You passed on that plan." : "That plan isn't open to you yet, or it was cancelled.");
+    clearTimeout(focusT); focusT = setTimeout(() => { focusPlan = null; render(); }, 5000);
+    S.sb.from("notifications").update({ read_at: new Date().toISOString() })
+      .eq("plan_id", id).is("read_at", null).then(loadNotifs);
   }
 
   async function boot() {
