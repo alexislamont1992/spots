@@ -7,17 +7,22 @@
   const fmtTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
   const S = {
-    sb: null, me: null, myName: "",
-    crews: [], members: {}, names: {}, plans: [], pm: [],
+    sb: null, me: null, myName: "", myUser: "", anon: false, mode: "login",
+    crews: [], members: {}, names: {}, handles: {}, plans: [], pm: [],
     tab: "open", filter: "all", armed: null, loaded: false, error: "",
+    adding: null, found: [],
   };
+  const DOMAIN = "spots.app";           // hidden login email: username@spots.app
+  const USER_RE = /^[a-z0-9_]{3,20}$/;
+  const cleanUser = (v) => String(v || "").trim().replace(/^@/, "").toLowerCase();
+  const emailOf = (u) => `${u}@${DOMAIN}`;
   const params = new URLSearchParams(location.search);
   let pendingJoin = params.get("join");
   let focusPlan = params.get("plan");
 
   // ---------- small helpers ----------
   function show(view) {
-    for (const v of ["setup", "welcome", "app"]) $("#v-" + v).hidden = v !== view;
+    for (const v of ["setup", "auth", "app"]) $("#v-" + v).hidden = v !== view;
     $("#headActions").hidden = view !== "app";
   }
   function toast(msg) {
@@ -26,6 +31,8 @@
   }
   const name = (id) => (id === S.me ? "You" : S.names[id] || "Someone");
   const initial = (id) => (id === S.me ? S.myName || "Y" : S.names[id] || "?").trim()[0].toUpperCase();
+  const handle = (id) => (id === S.me ? S.myUser : S.handles[id]) || "";
+  const nameAt = (id) => `${esc(name(id))}${handle(id) ? ` <span class="at">@${esc(handle(id))}</span>` : ""}`;
   const crewOf = (id) => S.crews.find((c) => c.id === id);
   const rows = (p) => S.pm.filter((r) => r.plan_id === p.id);
   const going = (p) => rows(p).filter((r) => r.status === "going")
@@ -66,8 +73,8 @@
     } else S.pm = [];
     const uids = [...new Set([...(m.data || []).map((x) => x.user_id), ...S.pm.map((x) => x.user_id)])].filter((id) => id !== S.me);
     if (uids.length) {
-      const r = await sb.from("profiles").select("id,name").in("id", uids);
-      for (const x of r.data || []) S.names[x.id] = x.name;
+      const r = await sb.from("profiles").select("id,name,username").in("id", uids);
+      for (const x of r.data || []) { S.names[x.id] = x.name; S.handles[x.id] = x.username; }
     }
     if (S.filter !== "all" && !crewOf(S.filter)) S.filter = "all";
     S.loaded = true;
@@ -123,8 +130,9 @@
       .concat(S.crews.map((c) => `<button data-f="${esc(c.id)}" aria-pressed="${S.filter === c.id}">${esc(c.name)}</button>`)).join("");
     $("#status").innerHTML = S.error ? `<p class="note">${esc(S.error)}</p>` : !S.loaded ? `<p class="note">Loading…</p>` : "";
     if (!S.loaded) { $("#list").innerHTML = ""; return; }
+    renderCrews();
     if (!S.crews.length) {
-      $("#list").innerHTML = `<div class="empty-state"><h2>Start with a crew</h2><p>A crew is the group you invite from: your golf circle, run club or family. Create one, share its link once, then post plans to it.</p><button class="primary" data-a="crews">Create a crew</button></div>`;
+      $("#list").innerHTML = `<div class="empty-state"><h2>Start with a crew</h2><p>A crew is the group you invite from: your golf circle, run club or family. Create one, add people by username or share its link, then post plans to it.</p><button class="primary" data-a="crews">Create a crew</button></div>`;
       return;
     }
     const v = visible();
@@ -132,18 +140,67 @@
       : S.tab === "open"
         ? `<div class="empty-state"><h2>Nothing open right now</h2><p>When someone in your crews posts a tee time, run or dinner with open spots, it shows up here.</p><button class="primary" data-a="new">Post a plan</button></div>`
         : `<div class="empty-state"><h2>No plans yet</h2><p>Plans you post or join show up here.</p><button class="primary" data-a="new">Post a plan</button></div>`;
-    renderCrews();
   }
 
   function renderCrews() {
     $("#crewList").innerHTML = S.crews.length ? S.crews.map((c) => {
       const n = (S.members[c.id] || []).length, mine = c.created_by === S.me;
       return `<div class="crew"><b>${esc(c.name)}</b>
-        <button class="primary" data-c="invite" data-id="${esc(c.id)}">Invite</button>
+        <button class="primary" data-c="add" data-id="${esc(c.id)}">Add people</button>
+        <button class="quiet" data-c="invite" data-id="${esc(c.id)}">Invite link</button>
         ${mine ? "" : `<button class="quiet" data-c="leave" data-id="${esc(c.id)}">Leave</button>`}
-        <span class="meta">${n} member${n === 1 ? "" : "s"}: ${(S.members[c.id] || []).map((u) => esc(name(u))).join(", ")}</span></div>`;
+        <span class="meta">${n} member${n === 1 ? "" : "s"}: ${(S.members[c.id] || []).map(nameAt).join(", ")}</span></div>`;
     }).join("") : `<p class="small">No crews yet.</p>`;
+    if (S.adding && !crewOf(S.adding)) closeAdder();
+    else if (S.adding) renderFound();
   }
+
+  // ---------- add people to a crew ----------
+  function openAdder(c) {
+    S.adding = c.id; S.found = [];
+    $("#adderTitle").textContent = `Add people to ${c.name}`;
+    $("#adderQ").value = ""; renderFound(); $("#adder").hidden = false;
+    $("#adder").scrollIntoView({ block: "nearest" }); $("#adderQ").focus();
+  }
+  function closeAdder() { S.adding = null; S.found = []; $("#adder").hidden = true; }
+  function renderFound() {
+    const q = cleanUser($("#adderQ").value), inCrew = S.members[S.adding] || [];
+    $("#adderResults").innerHTML = q.length < 2
+      ? `<p class="small">Type at least 2 letters of their username or name.</p>`
+      : S.found === null ? `<p class="small">Searching…</p>`
+      : !S.found.length ? `<p class="small">Nobody found. They need a Spots account first, or send them the invite link.</p>`
+      : S.found.map((u) => `<div class="person"><span>${esc(u.name)} · <span class="at">@${esc(u.username)}</span></span>${
+          inCrew.includes(u.id) ? `<span class="in">In crew</span>` : `<button class="primary" data-u="${esc(u.id)}">Add</button>`}</div>`).join("");
+  }
+  let searchT, searchN = 0;
+  $("#adderQ").addEventListener("input", () => {
+    clearTimeout(searchT);
+    const q = cleanUser($("#adderQ").value);
+    S.found = q.length < 2 ? [] : null; renderFound();
+    if (q.length < 2) return;
+    searchT = setTimeout(async () => {
+      const n = ++searchN;
+      const { data, error } = await S.sb.rpc("search_users", { q });
+      if (n !== searchN) return;                       // a newer search is on its way
+      if (error) { S.found = []; toast("Search failed: " + error.message); }
+      else S.found = data || [];
+      renderFound();
+    }, 250);
+  });
+  $("#adderResults").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-u]"); if (!b || !S.adding) return;
+    const u = S.found.find((x) => x.id === b.dataset.u); if (!u) return;
+    b.disabled = true;
+    const crew = crewOf(S.adding);
+    const { error } = await S.sb.rpc("add_to_crew", { c: S.adding, u: u.id });
+    if (error) { b.disabled = false; toast("Couldn't add: " + error.message); return; }
+    S.names[u.id] = u.name; S.handles[u.id] = u.username;
+    (S.members[S.adding] ||= []).includes(u.id) || S.members[S.adding].push(u.id);
+    renderFound(); toast(`${u.name} is in ${crew ? crew.name : "the crew"}.`);
+    refresh();
+  });
+  $("#adderClose").addEventListener("click", closeAdder);
+  $("#crewsDlg").addEventListener("close", closeAdder);
 
   // ---------- actions ----------
   async function act(a, id) {
@@ -224,7 +281,7 @@
     const others = (S.members[crewId] || []).filter((u) => u !== S.me);
     $("#f-core").innerHTML = others.length
       ? others.map((u) => `<label class="check"><input type="checkbox" value="${esc(u)}">${esc(name(u))}</label>`).join("")
-      : `<p class="small">Nobody else in this crew yet. Use Crews → Invite to add people.</p>`;
+      : `<p class="small">Nobody else in this crew yet. Use Crews → Add people.</p>`;
   }
   function openPlanForm() {
     if (!S.crews.length) { $("#crewsDlg").showModal(); toast("Create a crew first."); return; }
@@ -272,6 +329,7 @@
   $("#crewList").addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     const c = crewOf(b.dataset.id); if (!c) return;
+    if (b.dataset.c === "add") return openAdder(c);
     if (b.dataset.c === "invite") return share(`Join "${c.name}" on Spots so you see when we need people:`, inviteUrl(c.invite_code));
     if (b.dataset.c === "leave") {
       const { error } = await S.sb.from("crew_members").delete().eq("crew_id", c.id).eq("user_id", S.me);
@@ -290,20 +348,92 @@
     e.preventDefault();
     if (await saveName($("#newName").value.trim())) { $("#nameDlg").close(); render(); }
   });
-  $("#welcomeForm").addEventListener("submit", async (e) => {
+  $("#logoutBtn").addEventListener("click", async () => {
+    await S.sb.auth.signOut();
+    location.replace(location.pathname);              // fresh page: no old channels or timers
+  });
+
+  // ---------- log in / create account ----------
+  function setMode(m) {
+    S.mode = m;
+    const up = m === "signup";
+    $("#mode-login").setAttribute("aria-selected", !up);
+    $("#mode-signup").setAttribute("aria-selected", up);
+    for (const el of document.querySelectorAll("#v-auth [data-signup]")) el.hidden = !up;
+    $("#a-pass").autocomplete = up ? "new-password" : "current-password";
+    $("#authSubmit").textContent = up ? "Create account" : "Log in";
+    $("#authErr").textContent = "";
+    checkUser();
+  }
+  $("#mode-login").addEventListener("click", () => setMode("login"));
+  $("#mode-signup").addEventListener("click", () => setMode("signup"));
+
+  let userT, userN = 0;
+  function userMsg(text, cls) { const m = $("#a-userMsg"); m.textContent = text; m.className = "field-msg" + (cls ? " " + cls : ""); }
+  function checkUser() {
+    clearTimeout(userT); userN++;
+    const u = cleanUser($("#a-user").value);
+    if (S.mode !== "signup" || !u) return userMsg(S.mode === "signup" ? "3–20 letters, numbers or _" : "");
+    if (!USER_RE.test(u)) return userMsg(u.length < 3 ? "At least 3 characters." : "Only letters, numbers and _ (up to 20).", "bad");
+    userMsg("Checking…");
+    const n = userN;
+    userT = setTimeout(async () => {
+      const { data, error } = await S.sb.rpc("is_username_available", { u });
+      if (n !== userN) return;
+      if (error) userMsg("");
+      else userMsg(data ? `@${u} is free` : "Username taken", data ? "ok" : "bad");
+    }, 300);
+  }
+  $("#a-user").addEventListener("input", checkUser);
+
+  const authErr = (m) => { $("#authErr").textContent = m; };
+  const isTaken = (err) => ["user_already_exists", "email_exists", "identity_already_exists"].includes(err?.code)
+    || /already (been )?registered|already exists/i.test(err?.message || "");
+
+  $("#authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const n = $("#welcomeName").value.trim(); if (!n) return;
-    const btn = e.submitter; if (btn) btn.disabled = true;
-    if (!S.me) {
-      const { data, error } = await S.sb.auth.signInAnonymously();
-      if (error) { if (btn) btn.disabled = false; toast("Sign-in failed. Is anonymous sign-in turned on in Supabase? " + error.message); return; }
-      S.me = data.user.id;
-    }
-    if (await saveName(n)) start(); else if (btn) btn.disabled = false;
+    authErr("");
+    const u = cleanUser($("#a-user").value), pw = $("#a-pass").value, up = S.mode === "signup";
+    const display = $("#a-name").value.trim();
+    if (!USER_RE.test(u)) return authErr(up ? "Pick a username: 3–20 letters, numbers or _." : "Wrong username or password.");
+    if (up && !display) return authErr("Add a display name so friends know it's you.");
+    if (up && pw.length < 8) return authErr("Password needs at least 8 characters.");
+    if (!pw) return authErr("Enter your password.");
+    const btn = $("#authSubmit"); btn.disabled = true;
+    try {
+      let user;
+      if (!up) {
+        const { data, error } = await S.sb.auth.signInWithPassword({ email: emailOf(u), password: pw });
+        if (error) return authErr(error.code === "invalid_credentials" || error.status === 400 ? "Wrong username or password." : "Couldn't log in: " + error.message);
+        user = data.user;
+      } else if (S.anon) {
+        // Old name-only session: turn it into a real account so crews and plans stay.
+        const { data, error } = await S.sb.auth.updateUser({ email: emailOf(u), password: pw });
+        if (error) return authErr(isTaken(error) ? "Username taken." : "Couldn't create account: " + error.message);
+        user = data.user;
+        if (!user.email) return authErr("Account not finished: turn off “Confirm email” in Supabase, then try again.");
+      } else {
+        const { data, error } = await S.sb.auth.signUp({ email: emailOf(u), password: pw });
+        if (error) return authErr(isTaken(error) ? "Username taken." : error.code === "weak_password" ? "Pick a stronger password (at least 8 characters)." : "Couldn't create account: " + error.message);
+        // With "Confirm email" on, Supabase returns no session (and for a taken username, a user with no identities).
+        if (data.user && !(data.user.identities || []).length) return authErr("Username taken.");
+        if (!data.session) return authErr("Account not finished: turn off “Confirm email” in Supabase.");
+        user = data.user;
+      }
+      S.me = user.id; S.anon = false; S.myUser = u;
+      const { data: prof } = await S.sb.from("profiles").select("name,username").eq("id", S.me).maybeSingle();
+      const want = up ? display : prof?.name || u;
+      // Saving the profile also fills in its @username (the database sets it from the login).
+      if (up || !prof || !prof.username) { if (!(await saveName(want))) return; }
+      else S.myName = prof.name;
+      $("#a-pass").value = "";
+      start();
+    } finally { btn.disabled = false; }
   });
 
   // ---------- boot ----------
   async function start() {
+    $("#myHandle").textContent = S.myUser ? "@" + S.myUser : "";
     show("app"); render();
     if (pendingJoin) {
       const { data, error } = await S.sb.rpc("join_crew", { code: pendingJoin });
@@ -335,16 +465,29 @@
     if (!CFG.SUPABASE_URL || !CFG.SUPABASE_ANON_KEY || !window.supabase) { show("setup"); return; }
     S.sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
     const { data: { session } } = await S.sb.auth.getSession();
-    if (session) {
+    if (session && !session.user.is_anonymous) {
       S.me = session.user.id;
+      S.myUser = (session.user.email || "").endsWith("@" + DOMAIN) ? session.user.email.split("@")[0] : "";
+      const { data } = await S.sb.from("profiles").select("name,username").eq("id", S.me).maybeSingle();
+      if (data) S.myName = data.name;
+      else if (!(await saveName(S.myUser || "Me"))) return;
+      return start();
+    }
+    let mode = "login";
+    if (session) {
+      // Left over from the name-only version: offer to keep everything by creating an account.
+      S.anon = true; S.me = session.user.id; mode = "signup";
       const { data } = await S.sb.from("profiles").select("name").eq("id", S.me).maybeSingle();
-      if (data) { S.myName = data.name; return start(); }
+      if (data) $("#a-name").value = data.name;
+      $("#authNote").textContent = "Spots now uses accounts. Create one to keep your crews and plans on this device and use them anywhere.";
+      $("#authNote").hidden = false;
     }
     if (pendingJoin) {
       const { data } = await S.sb.rpc("crew_name_by_code", { code: pendingJoin });
-      if (data) $("#invite").textContent = `You've been invited to join ${data}.`;
+      if (data) $("#invite").textContent = `You've been invited to join ${data}. Log in or create an account to join.`;
+      if (!session) mode = "signup";
     }
-    show("welcome"); $("#welcomeName").focus();
+    show("auth"); setMode(mode); $("#a-user").focus();
   }
   boot();
 })();

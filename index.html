@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <div class="wrap">
@@ -31,20 +31,34 @@
     <p>Add your Supabase Project URL and anon key to <code>config.js</code>, then reload. See the README.</p>
   </section>
 
-  <!-- First visit: name -->
-  <section id="v-welcome" class="panel" hidden>
+  <!-- Log in / Create account -->
+  <section id="v-auth" class="panel" hidden>
     <p class="invite" id="invite"></p>
-    <h2>What should friends call you?</h2>
-    <form id="welcomeForm" class="inline-form">
-      <input id="welcomeName" maxlength="40" required autocomplete="given-name" placeholder="Your first name">
-      <button class="primary" type="submit">Let's go</button>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="mode-login" aria-selected="true">Log in</button>
+      <button type="button" role="tab" id="mode-signup" aria-selected="false">Create account</button>
+    </div>
+    <p class="small" id="authNote" hidden></p>
+    <form id="authForm" class="stack" novalidate>
+      <label>Username
+        <input id="a-user" maxlength="20" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. alexis">
+        <span class="field-msg" id="a-userMsg" aria-live="polite"></span>
+      </label>
+      <label data-signup hidden>Display name
+        <input id="a-name" maxlength="40" autocomplete="nickname" placeholder="What friends see, e.g. Alexis">
+      </label>
+      <label>Password
+        <input id="a-pass" type="password" required autocomplete="current-password">
+        <span class="field-msg" data-signup hidden>At least 8 characters.</span>
+      </label>
+      <p class="field-err" id="authErr" role="alert"></p>
+      <button class="primary" type="submit" id="authSubmit">Log in</button>
     </form>
-    <p class="small">No account or password. Your name is saved on this device.</p>
   </section>
 
   <!-- Main -->
   <section id="v-app" hidden>
-    <p class="hello">Hi <button class="link" id="renameBtn"></button></p>
+    <p class="hello">Hi <button class="link" id="renameBtn"></button> <span class="handle" id="myHandle"></span> · <button class="link" id="logoutBtn">Log out</button></p>
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-open" aria-selected="true">Open plans</button>
       <button role="tab" id="tab-mine" aria-selected="false">My plans</button>
@@ -90,8 +104,14 @@
 <dialog id="crewsDlg">
   <div class="dlg-body">
     <h2>Your crews</h2>
-    <p class="small">A crew is everyone you might invite for something: your golf circle, run club, family. Share its invite link once; after that, every plan you post reaches them.</p>
+    <p class="small">A crew is everyone you might invite for something: your golf circle, run club, family. Add people by username, or share its invite link; after that, every plan you post reaches them.</p>
     <div id="crewList"></div>
+    <div class="adder" id="adder" hidden>
+      <h3 id="adderTitle">Add people</h3>
+      <input id="adderQ" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Search by username or name">
+      <div id="adderResults" aria-live="polite"></div>
+      <button type="button" class="quiet" id="adderClose">Done adding</button>
+    </div>
     <form id="crewForm" class="inline-form">
       <input id="crewName" maxlength="50" required placeholder="New crew, e.g. Golf buddies">
       <button class="primary" type="submit">Create</button>
@@ -114,7 +134,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="config.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

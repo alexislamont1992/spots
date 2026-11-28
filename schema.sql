@@ -1,6 +1,7 @@
 -- Spots — Supabase schema
 -- Paste into Supabase → SQL Editor → New query → Run. Safe to re-run.
--- Requires: Authentication → Sign In / Providers → "Allow anonymous sign-ins" turned ON.
+-- Requires: Authentication → Sign In / Providers → Email → "Confirm email" turned OFF
+-- (logins use hidden username@spots.app emails that can't receive mail).
 
 -- ---------- Tables ----------
 create table if not exists public.profiles (
@@ -8,6 +9,15 @@ create table if not exists public.profiles (
   name       text not null check (char_length(name) between 1 and 40),
   created_at timestamptz not null default now()
 );
+-- Username = the part before "@spots.app" in the account's login email (see profiles_set_username).
+-- Null for old anonymous accounts until they create a real account.
+alter table public.profiles add column if not exists username text unique;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_username_format') then
+    alter table public.profiles add constraint profiles_username_format
+      check (username is null or username ~ '^[a-z0-9_]{3,20}$');
+  end if;
+end $$;
 
 create table if not exists public.crews (
   id          uuid primary key default gen_random_uuid(),
@@ -69,6 +79,30 @@ language sql stable security definer set search_path = public as $$
     where pl.id = p and is_crew_member(pl.crew_id)
       and (pl.host = auth.uid() or auth.uid() = any(pl.core) or now() >= pl.open_all_at));
 $$;
+
+-- The username always comes from the login email, never from what the browser sends,
+-- so nobody can take or fake someone else's @username by editing their profile.
+create or replace function public.profiles_set_username() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare e text;
+begin
+  select lower(email) into e from auth.users where id = new.id;
+  if e like '%@spots.app' and split_part(e, '@', 1) ~ '^[a-z0-9_]{3,20}$' then
+    new.username := split_part(e, '@', 1);
+  else
+    new.username := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_set_username on public.profiles;
+create trigger profiles_set_username before insert or update on public.profiles
+  for each row execute function public.profiles_set_username();
+-- Fill usernames for accounts that already exist (no-op when nothing changed).
+update public.profiles p set name = p.name
+  from auth.users u
+  where u.id = p.id and p.username is distinct from
+    case when lower(u.email) like '%@spots.app' and split_part(lower(u.email), '@', 1) ~ '^[a-z0-9_]{3,20}$'
+         then split_part(lower(u.email), '@', 1) end;
 
 -- Crew creator becomes a member; plan host is automatically "going".
 create or replace function public.crews_add_creator() returns trigger
@@ -154,11 +188,53 @@ begin
   return coalesce(was, 'none');
 end $$;
 
+-- ---------- Accounts and people search ----------
+-- Callable while logged out (the sign-up form checks as you type).
+create or replace function public.is_username_available(u text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select lower(coalesce(u, '')) ~ '^[a-z0-9_]{3,20}$'
+    and not exists (select 1 from auth.users where lower(email) = lower(u) || '@spots.app')
+    and not exists (select 1 from profiles where username = lower(u));
+$$;
+
+-- Signed-in only. Returns just id, username and display name; never emails or anything else.
+create or replace function public.search_users(q text)
+returns table (id uuid, username text, name text)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare s text;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  s := lower(trim(leading '@' from trim(coalesce(q, ''))));
+  if char_length(s) < 2 then return; end if;
+  s := replace(replace(replace(s, '\', '\\'), '%', '\%'), '_', '\_');   -- treat % and _ literally
+  return query
+    select p.id, p.username, p.name from profiles p
+    where p.username is not null and p.id <> auth.uid()
+      and (p.username like s || '%' or p.name ilike '%' || s || '%')
+    order by (p.username like s || '%') desc, p.username
+    limit 20;
+end $$;
+
+-- Any member of a crew can add someone to it (same trust level as sharing its invite link).
+create or replace function public.add_to_crew(c uuid, u uuid) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  if not is_crew_member(c) then raise exception 'you are not in this crew'; end if;
+  if not exists (select 1 from profiles where id = u and username is not null) then
+    raise exception 'user not found';
+  end if;
+  insert into crew_members (crew_id, user_id) values (c, u) on conflict do nothing;
+  return case when found then 'added' else 'already' end;
+end $$;
+
 revoke execute on function public.join_crew(text), public.join_plan(uuid), public.pass_plan(uuid),
-  public.leave_plan(uuid) from anon, public;
+  public.leave_plan(uuid), public.search_users(text), public.add_to_crew(uuid, uuid) from anon, public;
 grant execute on function public.join_crew(text), public.join_plan(uuid), public.pass_plan(uuid),
-  public.leave_plan(uuid), public.crew_name_by_code(text) to authenticated;
-grant execute on function public.crew_name_by_code(text) to anon;
+  public.leave_plan(uuid), public.crew_name_by_code(text), public.search_users(text),
+  public.add_to_crew(uuid, uuid), public.is_username_available(text) to authenticated;
+grant execute on function public.crew_name_by_code(text), public.is_username_available(text) to anon;
 
 -- ---------- Row Level Security ----------
 alter table public.profiles     enable row level security;
